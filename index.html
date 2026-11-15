@@ -25389,6 +25389,16 @@ var ofab=$('#rc-fab');if(ofab)ofab.remove();var nv=document.getElementById('cc-n
 css();setInterval(btns,1500);setInterval(pclose,250);window.CCRecepcao={painel:painel,hospede:guest};
 })();
 </script>
+<style id="cc-banner-largo-sem-promos">
+/* Cardápio (cliente): banner rotativo mais ESPESSO (maior altura, mesmo comprimento) e sem vazio branco abaixo dele */
+body.cc-modo-cliente #cc-promo-carousel-wrap,
+body.cc-modo-cliente #cc-promo-carousel,
+body.cc-modo-cliente .promo-card{display:none!important}
+html body.cc-modo-cliente:not(.cc-cardapio-full) #cc-cat-nav-wrap #cc-ads-banner#cc-ads-banner{height:clamp(170px,26vh,250px)!important;margin:10px var(--cc-edge,6px) 6px!important}
+html body.cc-modo-cliente:not(.cc-cardapio-full) #cc-cat-nav-wrap{margin-bottom:0!important;padding-bottom:0!important}
+html body.cc-modo-cliente #items-wrap{margin-top:0!important}
+html body.cc-modo-cliente #conteudo-secao-mesa{row-gap:0!important}
+</style>
 </body></html>
 
 <style id="cc-mobile-layout-final">
