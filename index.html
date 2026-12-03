@@ -7950,6 +7950,7 @@ function ccQrPrintAbrir(mesas, links) {
                 logoTopo: true, logoQR: true, qrCm: 5.2, numPt: 80, tituloPt: 20, logoMm: 16, imgMm: 60, logoSrc: "", imgSrc: "", org: "1", copias: 1, bannerOn: true, numAuto: true, insPt: 15, bFit: "cover" };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch(e) {}
   cfg.copias = 1;   // cópias do cartão (só quando é 1 mesa); não é gravado
+  cfg.design = "novo";   // padrão sempre o pôster novo; "antigo" só quando escolhido na tela (não é gravado)
   if(cfg.org === "auto") cfg.org = "1";   // folha cheia é o padrão
   if(!cfg.v5) {   // ajuste único: instruções maiores, banner em faixa fina, número com controle automático/manual
     cfg.v5 = true; cfg.numAuto = true; cfg.insPt = 15; cfg.bFit = "cover";
@@ -7969,7 +7970,7 @@ function ccQrPrintAbrir(mesas, links) {
   const nCart = () => total === 1 ? (orgN() > 1 ? orgN() : Math.max(1, Math.min(12, Number(cfg.copias) || 1))) : total;
 
   const salvar = () => {
-    const c = Object.assign({}, cfg); delete c.copias;
+    const c = Object.assign({}, cfg); delete c.copias; delete c.design;
     try { localStorage.setItem(KEY, JSON.stringify(c)); }
     catch(e) { try { c.logoSrc = ""; c.imgSrc = ""; localStorage.setItem(KEY, JSON.stringify(c)); } catch(e2) {} }
   };
@@ -7981,7 +7982,43 @@ function ccQrPrintAbrir(mesas, links) {
     return qrCache[k];
   };
 
+  /* ── DESIGN NOVO (pôster): 1, 2, 3, 4 ou 6 por folha A4; muda só o tamanho ── */
+  const posters = {};   // mesa -> { cv, img, deitado }
+  const porFolha = () => (total === 1 && nCart() > 1) ? Math.min(6, nCart()) : orgN();
+  const deitar = cv => {   // 2 e 3 por folha: gira o pôster para aproveitar a folha
+    const o = document.createElement("canvas"); o.width = cv.height; o.height = cv.width;
+    const x = o.getContext("2d"); x.translate(0, cv.width); x.rotate(-Math.PI / 2); x.drawImage(cv, 0, 0);
+    return o.toDataURL("image/jpeg", 0.92);
+  };
+  const gradeNovo = n => ({ 1: [1, 1], 2: [1, 2], 3: [1, 3], 4: [2, 2], 6: [2, 3] }[n] || [2, 3]);   // [colunas, linhas]
+  const prepararPosters = async my => {
+    const girar = porFolha() === 2 || porFolha() === 3;
+    for(let i = 0; i < total; i++) {
+      if(my !== seq) return;
+      const n = mesas[i], p = posters[n] || (posters[n] = { cv: await window.bfPosterCanvas(n) });
+      if(girar) { if(!p.deitado) p.deitado = deitar(p.cv); }
+      else if(!p.img) p.img = p.cv.toDataURL("image/jpeg", 0.92);
+      if(i % 4 === 3) { setSt("Montando pôster " + (i + 1) + " de " + total + "…"); await new Promise(r => setTimeout(r, 0)); }
+    }
+  };
+  const docNovo = autoPrint => {
+    const lista = total === 1 ? Array.from({ length: nCart() }, () => mesas[0]) : mesas;
+    const N = porFolha(), g = gradeNovo(N), girar = N === 2 || N === 3;
+    let corpo = "";
+    for(let i = 0; i < lista.length; i += N)
+      corpo += '<section class="pag">' + lista.slice(i, i + N).map(n => '<img alt="Mesa ' + n + '" src="' + (girar ? posters[n].deitado : posters[n].img) + '">').join("") + '</section>';
+    const css = "@page{size:A4 portrait;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}"
+      + "body{-webkit-print-color-adjust:exact;print-color-adjust:exact}"
+      + ".pag{width:210mm;height:296mm;padding:5mm;display:grid;gap:4mm;overflow:hidden;break-after:page;page-break-after:always;"
+      + "grid-template-columns:repeat(" + g[0] + ",minmax(0,1fr));grid-template-rows:repeat(" + g[1] + ",minmax(0,1fr))}"
+      + ".pag:last-child{break-after:auto;page-break-after:auto}.pag img{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;display:block}"
+      + "@media screen{.pag{border-bottom:3mm solid #9ca3af;height:299mm}}";
+    return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Pôsteres das mesas</title><style>' + css + '</style></head><body>' + corpo
+      + (autoPrint ? '<scr' + 'ipt>window.onload=function(){setTimeout(function(){window.print()},400)}</scr' + 'ipt>' : '') + '</body></html>';
+  };
+
   const docHTML = (autoPrint) => {
+    if(cfg.design !== "antigo") return docNovo(autoPrint);
     const lista = total === 1 ? Array.from({ length: nCart() }, () => mesas[0]) : mesas;
     const idx = lista.map(n => mesas.indexOf(n));
     const col = cfg.cor === "cor";
@@ -8096,6 +8133,7 @@ function ccQrPrintAbrir(mesas, links) {
   ov.innerHTML =
     '<div class="qp-pn">'
   + '<div class="qp-lin">'
+  +   '<label>Design<select id="qp-design"><option value="novo">Novo (pôster)</option><option value="antigo">Antigo (cartão)</option></select></label>'
   +   '<label>Cor<select id="qp-cor"><option value="pb">Preto e branco</option><option value="cor">Colorido</option></select></label>'
   +   '<label id="qp-c1w" style="display:none">Cor título/passos<input type="color" id="qp-c1"></label>'
   +   '<label id="qp-c2w" style="display:none">Cor bloco MESA/moldura<input type="color" id="qp-c2"></label>'
@@ -8141,9 +8179,20 @@ function ccQrPrintAbrir(mesas, links) {
     $("qp-qrv").textContent = Number(cfg.qrCm).toFixed(1); $("qp-numv").textContent = cfg.numPt; $("qp-tptv").textContent = cfg.tituloPt; $("qp-insv").textContent = cfg.insPt;
     const col = cfg.cor === "cor"; $("qp-c1w").style.display = col ? "" : "none"; $("qp-c2w").style.display = col ? "" : "none";
   };
+  // opções do cartão antigo só aparecem quando o design antigo está escolhido
+  const soAntigo = () => {
+    const antigo = cfg.design === "antigo";
+    ["qp-cor", "qp-tit", "qp-sub", "qp-rod", "qp-imgf", "qp-img-rm", "qp-bannert", "qp-imgmm", "qp-bfit", "qp-logoq", "qp-qrcm", "qp-numauto", "qp-num", "qp-ins", "qp-tpt"].forEach(id => {
+      const el = $(id); if(el) (el.closest("label") || el).style.display = antigo ? "" : "none";
+    });
+    if(!antigo) { $("qp-c1w").style.display = "none"; $("qp-c2w").style.display = "none"; }
+  };
   rotulos();
+  soAntigo();
+  $("qp-design").value = cfg.design;
+  $("qp-design").addEventListener("change", e => { cfg.design = e.target.value; rotulos(); soAntigo(); agenda(); });
 
-  const agenda = () => { rotulos(); salvar(); clearTimeout(timer); testeOk = false; btnImp.disabled = true; setSt("Atualizando prévia…"); timer = setTimeout(render, 220); };
+  const agenda = () => { rotulos(); soAntigo(); salvar(); clearTimeout(timer); testeOk = false; btnImp.disabled = true; setSt("Atualizando prévia…"); timer = setTimeout(render, 220); };
   const lig = (id, prop, tipo) => {
     const el = $(id); if(!el) return;
     el.addEventListener(tipo === "ck" ? "change" : "input", () => {
@@ -8185,7 +8234,7 @@ function ccQrPrintAbrir(mesas, links) {
   };
   const posPreview = () => {
     const d = ifr.contentDocument; if(!d || !d.body) return;
-    ajustarTitulos(d);
+    if(cfg.design === "antigo") ajustarTitulos(d);
     const h = d.documentElement.scrollHeight, k = Math.min(1, (vp.clientWidth - 12) / 794);
     ifr.style.height = h + "px"; ifr.style.transform = "scale(" + k + ")";
     wr.style.width = Math.round(794 * k) + "px"; wr.style.height = Math.round(h * k) + "px";
@@ -8233,13 +8282,38 @@ function ccQrPrintAbrir(mesas, links) {
     btnImp.disabled = !testeOk;
   };
 
+  const testarNovo = async my => {
+    if(typeof window.jsQR !== "function") { setSt("⚠️ Leitor de teste não carregou — impressão bloqueada.", "er"); return; }
+    const N = porFolha(), g = gradeNovo(N), girar = N === 2 || N === 3, cv = posters[mesas[0]].cv;
+    const cw = (200 - (g[0] - 1) * 4) / g[0], ch = (286 - (g[1] - 1) * 4) / g[1];   // célula em mm
+    const larg = girar ? Math.min(ch, cw * cv.width / cv.height) : Math.min(cw, ch * cv.width / cv.height);   // largura impressa do pôster
+    const qrReal = 270 * larg / cv.width / 10;   // cm (o QR ocupa 270 px da arte)
+    const falhas = [], rec = document.createElement("canvas"); rec.width = rec.height = 270;
+    for(let i = 0; i < total; i++) {
+      if(my !== seq) return;
+      rec.getContext("2d").drawImage(posters[mesas[i]].cv, 694, 951, 270, 270, 0, 0, 270, 270);
+      if(![300, 150].every(dpi => decodifica(rec, Math.round(qrReal / 2.54 * dpi)) === links[i])) falhas.push(mesas[i]);
+      if(i % 6 === 5) await new Promise(r => setTimeout(r, 0));
+    }
+    if(my !== seq) return;
+    testeOk = !falhas.length;
+    if(falhas.length) setSt("⛔ QR com falha na leitura (mesa " + falhas.slice(0, 12).join(", ") + "). Use menos por folha.", "er");
+    else setSt("✔ " + total + " QR conferidos · " + N + " por folha · QR impresso com " + qrReal.toFixed(1) + " cm. Liberado para imprimir." + (qrReal < 2.5 ? " ⚠️ QR pequeno: faça um teste com o celular." : ""), "ok");
+    btnImp.disabled = !testeOk;
+  };
+
   const render = () => {
     const my = ++seq; testeOk = false; btnImp.disabled = true; setSt("Montando prévia…");
-    setTimeout(() => {
+    setTimeout(async () => {
       if(my !== seq) return;
+      const novo = cfg.design !== "antigo";
+      if(novo) {
+        try { await prepararPosters(my); } catch(e) { setSt("⚠️ Falha ao montar o pôster: " + (e && e.message || e), "er"); return; }
+        if(my !== seq) return;
+      }
       let html;
       try { html = docHTML(false); } catch(e) { setSt("⚠️ Falha ao gerar os QR: " + (e && e.message || e), "er"); return; }
-      ifr.onload = () => { if(my !== seq) return; posPreview(); testar(my); };
+      ifr.onload = () => { if(my !== seq) return; posPreview(); if(novo) testarNovo(my); else testar(my); };
       ifr.srcdoc = html;
     }, 30);
   };
@@ -17553,7 +17627,7 @@ function ccCorrigirBotaoVoltar(){
 document.addEventListener('DOMContentLoaded',()=>setTimeout(ccCorrigirBotaoVoltar,900));
 setTimeout(ccCorrigirBotaoVoltar,1200);
 
-function mount(){let home=document.getElementById('ab-clean-home');if(!home){home=document.createElement('main');home.id='ab-clean-home';document.body.prepend(home)}home.innerHTML='<section class="abch-hero"><div class="abch-hero-bg"></div><div class="abch-hero-shade"></div><div class="abch-hero-content"><h1 class="abch-title">\'+(cfg().nome||\'Nome do Seu Restaurante\')+\'</h1><div class="abch-address">\'+(cfg().local||\'\')+\'</div><div class="abch-hours">'+(cfg().horario||'Seg–Dom · 09h–20h')+'</div>'+(cfg().telefone?'<div class="abch-phone">📞 '+cfg().telefone+'</div>':'')+'</div></section><nav class="abch-tabs">'+KEYS.map(k=>(k==='totem'?'<a class="abch-tab" href="/totem.html" target="_blank" rel="noopener noreferrer">':'<button type="button" class="abch-tab" onclick="ABOpenView(\''+k+'\')">')+'<img src="'+tabImg(k)+'" alt="'+LABELS[k]+'" data-real="'+k+'"><span class="abch-label">'+LABELS[k]+'</span>'+(k==='totem'?'</a>':'</button>')).join('')+'</nav>';const _banner=(cfg().designBanner && String(cfg().designBanner).trim()) ? cfg().designBanner : BANNER_DEFAULT; home.classList.add('ab-v6-default-banner'); home.querySelector('.abch-hero-bg').style.backgroundImage='url("'+String(_banner).replace(/"/g,'\\"')+'")'; try{var _emb=(window.CC_IMG_REAIS||{}).banner;if(_emb){home.style.setProperty('--cc-banner-emb','url("'+_emb+'")');home.classList.remove('cc-banner-embutido');var _t=new Image();_t.onerror=function(){home.classList.add('cc-banner-embutido');try{var _fb=(window.COOKCONTROL_CONFIG||{}).fallbackBanner;if(typeof config!=='undefined'&&config&&config.designBanner===_fb)config.designBanner=_emb;if(window.ccTrocarBannerNoDom)window.ccTrocarBannerNoDom(_fb,_emb);var _bg=home.querySelector('.abch-hero-bg');var _ap=function(){if(_bg){_bg.style.setProperty('background-image','url("'+_emb+'")','important');_bg.style.setProperty('background-size','cover','important');_bg.style.setProperty('background-position','5% center','important')}};_ap();setTimeout(_ap,800);setTimeout(_ap,2500)}catch(e){}};_t.src=String(_banner)}}catch(e){}home.style.display='block';document.body.classList.add('ab-home-open');hideLegacy();window.scrollTo(0,0)}
+function mount(){let home=document.getElementById('ab-clean-home');if(!home){home=document.createElement('main');home.id='ab-clean-home';document.body.prepend(home)}home.innerHTML='<section class="abch-hero"><div class="abch-hero-bg"></div><div class="abch-hero-shade"></div><div class="abch-hero-content"><h1 class="abch-title">\'+(cfg().nome||\'Nome do Seu Restaurante\')+\'</h1><div class="abch-address">\'+(cfg().local||\'\')+\'</div><div class="abch-hours">'+(cfg().horario||'Seg–Dom · 09h–20h')+'</div>'+(cfg().telefone?'<div class="abch-phone">📞 '+cfg().telefone+'</div>':'')+'</div></section><nav class="abch-tabs">'+KEYS.map(k=>(k==='totem'?'<a class="abch-tab" href="?totem=1" target="_blank" rel="noopener noreferrer">':'<button type="button" class="abch-tab" onclick="ABOpenView(\''+k+'\')">')+'<img src="'+tabImg(k)+'" alt="'+LABELS[k]+'" data-real="'+k+'"><span class="abch-label">'+LABELS[k]+'</span>'+(k==='totem'?'</a>':'</button>')).join('')+'</nav>';const _banner=(cfg().designBanner && String(cfg().designBanner).trim()) ? cfg().designBanner : BANNER_DEFAULT; home.classList.add('ab-v6-default-banner'); home.querySelector('.abch-hero-bg').style.backgroundImage='url("'+String(_banner).replace(/"/g,'\\"')+'")'; try{var _emb=(window.CC_IMG_REAIS||{}).banner;if(_emb){home.style.setProperty('--cc-banner-emb','url("'+_emb+'")');home.classList.remove('cc-banner-embutido');var _t=new Image();_t.onerror=function(){home.classList.add('cc-banner-embutido');try{var _fb=(window.COOKCONTROL_CONFIG||{}).fallbackBanner;if(typeof config!=='undefined'&&config&&config.designBanner===_fb)config.designBanner=_emb;if(window.ccTrocarBannerNoDom)window.ccTrocarBannerNoDom(_fb,_emb);var _bg=home.querySelector('.abch-hero-bg');var _ap=function(){if(_bg){_bg.style.setProperty('background-image','url("'+_emb+'")','important');_bg.style.setProperty('background-size','cover','important');_bg.style.setProperty('background-position','5% center','important')}};_ap();setTimeout(_ap,800);setTimeout(_ap,2500)}catch(e){}};_t.src=String(_banner)}}catch(e){}home.style.display='block';document.body.classList.add('ab-home-open');hideLegacy();window.scrollTo(0,0)}
 /* BLINDAGEM: a capa premium de 10 abas é EXCLUSIVA do dono. Checa a URL
    diretamente (mesa=, role=cliente) em vez de depender só de
    SirAccess.getRole(), porque esse boot roda muito cedo — antes dos
@@ -24621,6 +24695,7 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
       return cv;
     });
   }
+  window.bfPosterCanvas = posterCanvas;
   window.ccEtiquetaCanvas = function (mesa) {
     return posterCanvas(mesa).catch(function (e) {
       console.warn("[Pôster] usando etiqueta padrão antiga:", e && e.message);
@@ -24758,6 +24833,29 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
 .tc-ok{text-align:center}
 .tc-ok .tc-num{font-size:3rem;font-weight:900;color:#ea580c;margin:6px 0}
 .tc-aviso{background:#fff7ed;border:2px solid #fb923c;border-radius:12px;padding:10px 12px;margin:12px 0 0;font-weight:700;font-size:.85rem;line-height:1.4;color:#7c2d12;text-align:left}.tc-aviso:empty{display:none}.tc-fila{font-weight:800;font-size:.9rem;color:#1e3a8a;margin:8px 0}.tc-fila:empty{display:none}
+/* QR do cardápio geral (Retirada / Viagem) */
+.tc-wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+.tc-qr{background:#fff;border:4px solid #0f2340;border-radius:20px;padding:18px;text-align:center}
+.tc-qr h2{margin:0 0 4px;font-size:1.3rem;font-weight:900}
+.tc-qr p{margin:0;color:#475569;font-weight:700;font-size:.9rem}
+.tc-qr img{display:block;width:min(360px,100%);height:auto;margin:10px auto}
+#bf-tc .tc-imprimir{margin-top:12px;background:#0f2340;color:#fff;font-weight:900;border-radius:12px;padding:12px 18px}
+@media (min-width:900px){.tc-wrap{grid-template-columns:minmax(0,1fr) 320px}.tc-qr{position:sticky;top:0}}
+@media (min-width:600px) and (max-width:899px){.tc-qr{display:grid;grid-template-columns:220px 1fr;column-gap:18px;align-items:center;align-content:center}.tc-qr img{grid-column:1;grid-row:1/span 4;width:220px;margin:0}.tc-qr>:not(img){grid-column:2}}
+#tc-cartaz{display:none}
+/* Impressão dentro do Totem: sai SOMENTE o cartaz */
+@media print{
+  html.bf-totem-on,html.bf-totem-on body{margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;overflow:visible!important;background:#fff!important}
+  html.bf-totem-on body>*{display:none!important}
+  html.bf-totem-on body>#bf-tc{display:block!important;position:static!important;background:#fff!important}
+  html.bf-totem-on #bf-tc>*{display:none!important}
+  html.bf-totem-on #bf-tc>#tc-cartaz{display:flex!important;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:7mm;width:100%;height:270mm;padding:0 12mm;overflow:hidden;color:#0f2340;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #tc-cartaz h1{margin:0;font-size:34pt;font-weight:900;line-height:1.1}
+  #tc-cartaz h2{margin:0;font-size:24pt;font-weight:900;color:#ea580c}
+  #tc-cartaz img{display:block;width:150mm;height:150mm;max-width:100%;object-fit:contain}
+  #tc-cartaz p{margin:0;font-size:15pt;font-weight:700;line-height:1.35}
+  #tc-cartaz small{font-size:11pt;color:#475569;word-break:break-all}
+}
 </style>
 <script id="bf-totem-cardapio">
 (function () {
@@ -24836,6 +24934,7 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
   function desenhar() {
     if (!raiz) return;
     $("tc-nome").textContent = config.nome || "Beach Farol Itapuã";
+    $("tc-cartaz-nome").textContent = config.nome || "Beach Farol Itapuã";
     $("tc-local").textContent = [config.local, config.horario].filter(Boolean).join(" · ");
 
     var aviso = pratoDoDia(), destaque = aviso ? getItem(aviso.itemId) : null;
@@ -24999,13 +25098,32 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
     } finally { enviando = false; botao.disabled = false; botao.textContent = "Enviar pedido"; }
   }
 
+  /* QR GERAL (sem mesa): o cardápio do cliente trata como Retirada / Para Viagem */
+  function montarQr() {
+    var pagina = document.createElement("style");   // só existe no Totem: não muda a impressão do resto do sistema
+    pagina.textContent = "@page{size:A4 portrait;margin:10mm}";
+    document.head.appendChild(pagina);
+    try {
+      var link = window.ccOrigemSite() + "/?role=cliente";
+      var png = window.ccQrPNGDataURL(link, 1200, null, 4);
+      $("tc-qr-tela").src = png; $("tc-qr-cartaz").src = png;
+      $("tc-qr-link").textContent = link;
+    } catch (e) { console.warn("[Totem] QR:", e && e.message); }
+  }
+
   function montar() {
     raiz = document.createElement("div");
     raiz.id = "bf-tc";
     raiz.innerHTML =
       '<header class="tc-top"><h1 id="tc-nome"></h1><p id="tc-local"></p></header>' +
-      '<main class="tc-corpo"><div class="tc-wrap"><div id="tc-hero"></div><h2 class="tc-sec">Cardápio</h2>' +
-      '<div class="tc-chips" id="tc-chips"></div><div class="tc-trilho" id="tc-trilho"></div></div></main>' +
+      '<main class="tc-corpo"><div class="tc-wrap"><div style="min-width:0"><div id="tc-hero"></div><h2 class="tc-sec">Cardápio</h2>' +
+      '<div class="tc-chips" id="tc-chips"></div><div class="tc-trilho" id="tc-trilho"></div></div>' +
+      '<aside class="tc-qr"><h2>📱 Peça pelo celular</h2><p>Escaneie para pedir como Retirada / Viagem (sem mesa)</p>' +
+      '<img id="tc-qr-tela" alt="QR Code do cardápio"><p>Pagamento antecipado via Pix</p>' +
+      '<button type="button" class="tc-imprimir" id="tc-imprimir">🖨️ Imprimir Cartaz do Totem</button></aside></div></main>' +
+      '<section id="tc-cartaz"><h1 id="tc-cartaz-nome"></h1><h2>🥡 Retirada / Para Viagem</h2>' +
+      '<p>Aponte a câmera do celular, veja o cardápio e faça seu pedido</p><img id="tc-qr-cartaz" alt="QR Code do cardápio">' +
+      '<p>Pedido sem mesa · Pagamento antecipado via Pix<br>Para consumir nas mesas, use o QR Code da mesa.</p><small id="tc-qr-link"></small></section>' +
       '<footer class="tc-barra"><div id="tc-resumo"></div><button class="tc-pedir" id="tc-pedir">Fazer Pedido</button></footer>' +
       '<div class="tc-ov" id="tc-pedido"><div class="tc-caixa"><h2>Seu pedido</h2><div id="tc-linhas"></div>' +
       '<div id="tc-bloco-mesa"><label for="tc-mesa">Mesa *</label><select id="tc-mesa"></select></div><div class="tc-aviso" id="tc-viagem-aviso" style="display:none"></div>' +
@@ -25019,6 +25137,7 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
       '<p id="tc-msg"></p><p id="tc-det"></p><p id="tc-fila" class="tc-fila"></p><p id="tc-aviso-ok" class="tc-aviso"></p><div class="tc-acoes"><button class="tc-enviar" id="tc-novo">Novo pedido</button></div></div></div>';
     document.body.appendChild(raiz);
     document.title = "Totem · " + (config.nome || "Beach Farol Itapuã");
+    montarQr();
 
     raiz.addEventListener("click", function (ev) {
       var b = ev.target.closest("button"); if (!b || b.disabled || enviando) return;
@@ -25035,6 +25154,7 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
       else if (b.id === "tc-voltar") fechar();
       else if (b.id === "tc-enviar") enviar();
       else if (b.id === "tc-novo") limpar();
+      else if (b.id === "tc-imprimir") window.print();
     });
     $("tc-taxa").addEventListener("change", function () { S.taxa = this.checked; desenharPedido(); });
     ["pointerdown", "keydown", "wheel", "touchmove"].forEach(function (t) {
