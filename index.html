@@ -77,7 +77,7 @@ window.ccPagaTapDaMesa = function (n) {
       ['atendente', 'gerente', 'dono', 'admin', 'caixa', 'cozinheiro', 'cozinha', 'balcao', 'motoboy'].indexOf(r) >= 0;
     var mesa = q.get('mesa'), mudou = false;
     var set = function (k, v) { if (q.get(k) !== v) { q.set(k, v); mudou = true; } };
-    if (mesa || flag('cliente')) {
+    if (mesa || flag('cliente') || flag('retirada')) {
       if (!mesa || !equipe) set('role', 'cliente');
     } else if (flag('motoboy') || flag('delivery')) {
       set('role', 'motoboy');
@@ -20241,7 +20241,7 @@ body.cc-modo-cliente #items-wrap .card-img{
   width:100%!important;
   aspect-ratio:1/1!important;
   height:auto!important;
-  object-fit:contain!important;
+  object-fit:cover!important;
   background:#fff!important;
 }
 body.cc-modo-cliente #items-wrap .card > .p-3{
@@ -21489,6 +21489,8 @@ body.cc-cardapio-full #items-wrap .cc-grade-premium .card-img{aspect-ratio:1/1!i
 #items-wrap .cc-grade-premium, #items-wrap .grid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
 #items-wrap .img-box{aspect-ratio:1/1 !important;width:100% !important;height:auto !important;overflow:hidden !important;position:relative !important;flex:none !important}
 #items-wrap .img-box img.card-img{width:100% !important;height:100% !important;object-fit:cover !important;display:block !important}
+/* foto ocupa 100% do quadro (sem faixa branca), com prioridade sobre as regras antigas do modo cliente */
+body #items-wrap .img-box img.card-img,body.cc-modo-cliente #items-wrap .img-box img.card-img,body.cc-cardapio-full #items-wrap .img-box img.card-img{width:100% !important;height:100% !important;object-fit:cover !important;object-position:center !important;display:block !important}
 .cc-mascara-preco{position:absolute;left:4%;right:4%;top:48%;bottom:6%;z-index:5;display:flex;align-items:center;justify-content:center;background:#1d4ed8;color:#fff;border-radius:14px;padding:4px 8px;font-weight:900;text-align:center;font-size:clamp(.85rem,4vw,1.05rem);box-shadow:0 4px 14px rgba(15,35,64,.4);pointer-events:none}
 </style>
 <style id="cc-quatro-abas-fixas-20260912">
@@ -24862,7 +24864,7 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
 #bf-tc .tp-grade>:nth-child(3){top:calc(426*var(--u));height:calc(74*var(--u));left:calc(6*var(--u));width:calc(139*var(--u))}
 #bf-tc .tp-grade>:nth-child(4){top:calc(426*var(--u));height:calc(74*var(--u));left:calc(155*var(--u));width:calc(131*var(--u))}
 .tp-img{flex:0 0 calc(88*var(--u));margin:calc(3*var(--u)) calc(13*var(--u));background:#fff;position:relative;overflow:hidden}
-.tp-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.tp-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .tp-txt{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:calc(3*var(--u));padding:calc(3*var(--u)) calc(7*var(--u));overflow:hidden}
 .tp-txt strong{flex:0 0 auto;font-weight:600;font-size:calc(12*var(--u));line-height:1.18;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .tp-txt em{font-style:normal;font-size:calc(8*var(--u));color:#dbe4f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -24933,21 +24935,34 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
     return allItems().filter(function (it) { return disponivel(it) && fora.indexOf(it.id) < 0; });
   }
 
-  /* ── Prato do Dia: o mesmo cadastro do Admin (Avisos do Banner → ⭐ Prato do Dia) ── */
+  /* ── Vitrine do topo: Promoção do Dia (🔥) + Prato do Dia (⭐), o mesmo cadastro do Admin (Avisos do Banner) ── */
   function pratosDoDia() {
     var lista = carregar("avisos_v1", null);
     if (!Array.isArray(lista)) lista = avisosRemotos;   // outro aparelho: avisos.json publicado
     var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
     var hoje = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+    var vale = function (a, tipo) {
+      return a && a.tipo === tipo && a.ativo !== false && a.itemId && getItem(a.itemId) &&
+        !(a.inicio && hoje < a.inicio) && !(a.fim && hoje > a.fim);
+    };
     var valem = lista.filter(function (a) {
-      return a && a.tipo === "prato" && a.ativo !== false && a.itemId && getItem(a.itemId) &&
-        !(a.inicio && hoje < a.inicio) && !(a.fim && hoje > a.fim) &&
-        !(a.dias && a.dias.length && a.dias.indexOf(d.getDay()) < 0);
+      return vale(a, "prato") && !(a.dias && a.dias.length && a.dias.indexOf(d.getDay()) < 0);
     });
     // aviso marcado para o dia da semana vence o "todos os dias"; empate: o cadastrado por último
     var doDia = valem.filter(function (a) { return a.dias && a.dias.length && a.dias.length < 7; });
-    var usar = doDia.length ? doDia : valem;
-    return usar.slice().reverse();   // todos os pratos do dia válidos hoje (o mais recente primeiro)
+    var pratos = (doDia.length ? doDia : valem).slice().reverse();
+    var promos = lista.filter(function (a) { return vale(a, "promo"); }).reverse();   // promoções vigentes hoje (a mais recente primeiro)
+    // Mesma fonte da faixa "PROMOÇÃO DO DIA" do cardápio: itens marcados como Novidade no Admin (sincronizam pela nuvem, valem em qualquer aparelho)
+    var marcados = [];
+    try {
+      marcados = allItems().filter(function (i) { return i && i.ativo !== false && i.novo; }).slice(0, 8)
+        .map(function (i) { return { tipo: "promo", itemId: i.id }; });
+    } catch (e) {}
+    var vistos = {};
+    return promos.concat(marcados, pratos).filter(function (a) {   // promoções primeiro; o mesmo prato não gira duas vezes
+      if (vistos[a.itemId]) return false;
+      vistos[a.itemId] = 1; return true;
+    });
   }
   function buscarAvisos() {
     if (Array.isArray(carregar("avisos_v1", null)) || !/^https?:$/.test(location.protocol)) return;
@@ -24981,13 +24996,13 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
     if (it) {
       var v = preco(it), normal = Number(it.preco) || 0;
       var texto = String(aviso.texto || "").replace("{preco}", fmtBRL(v));
-      html = botao(it, "tp-hero", imagem(it) + '<span class="tp-hero-txt"><span class="tp-selo">' + esc(aviso.tag || "Prato do Dia") + "</span><strong>" +
+      html = botao(it, "tp-hero", imagem(it) + '<span class="tp-hero-txt"><span class="tp-selo">' + esc(aviso.tag || (aviso.tipo === "promo" ? "🔥 Promoção do Dia" : "Prato do Dia")) + "</span><strong>" +
         esc(aviso.titulo || it.nome) + "</strong>" +
         (aviso.titulo && aviso.titulo !== it.nome ? "<em>" + esc(it.nome) + "</em>" : "") +
         (texto ? "<em>" + esc(texto) + "</em>" : "") +
         "<i>" + (Number(aviso.precoPromo) > 0 && v < normal ? "<s>" + fmtBRL(normal) + "</s>" : "") + fmtBRL(v) + "</i></span>");
       if (!disponivel(it)) html = html.replace("data-mais", "disabled data-x").replace(fmtBRL(v) + "</i>", "Esgotado</i>");
-    } else html = '<div class="tp-vazio">O Prato do Dia de hoje ainda não foi cadastrado.</div>';
+    } else html = '<div class="tp-vazio">A Promoção do Dia de hoje ainda não foi cadastrada.</div>';
     if (el._html !== html) { el._html = html; el.innerHTML = html; }
   }
   function desenharGrade() {
@@ -25289,6 +25304,7 @@ body.bf-viagem #cc-ident-input-cliente,body.bf-viagem #cc-ident-input,body.bf-vi
 body.bf-viagem #cc-cardapio-banner-header label,body.bf-viagem #label-mesa-ativa,
 body.bf-viagem #cc-fab-chamar-garcom,body.bf-viagem #cc-chamar-garcom-btn,body.bf-viagem #cc-cliente-pagar-btn,
 body.bf-viagem #cc-nav-publica [data-cc-nav="conta"]{display:none!important}
+body.bf-viagem .popt:not([data-pay="pix"]){display:none!important}
 #bf-chip-viagem{background:#fff7ed;color:#9a3412;border:2px solid #fdba74;border-radius:12px;padding:9px 12px;font:800 .8rem/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
 #bf-viagem-ov{display:none;position:fixed;inset:0;z-index:99995;background:rgba(15,35,64,.78);align-items:center;justify-content:center;padding:14px}
 #bf-viagem-ov.on{display:flex}
@@ -25498,6 +25514,26 @@ body.bf-viagem #cc-nav-publica [data-cc-nav="conta"]{display:none!important}
       }
     } catch (e) {}
   }
+  /* modal "Seu Pedido": na retirada não existe mesa — rótulo e aviso próprios (sem mexer no restante do modal) */
+  function protegerModalViagem() {
+    embrulhar("renderModal", function (o, ctx, a) {
+      var r = o.apply(ctx, a);
+      try {
+        if (modo() === "viagem") {
+          var ml = document.getElementById("m-mesa-lbl");
+          if (ml) ml.textContent = "🥡 Retirada / Para Viagem (Sem Mesa) · " + ((typeof config !== "undefined" && config && config.nome) || "");
+          var box = document.getElementById("bf-modal-viagem"), sc = document.querySelector("#modal-bd .mscroll");
+          if (!box && sc) {
+            box = document.createElement("div"); box.id = "bf-modal-viagem"; box.className = "bf-aviso-viagem"; box.style.marginBottom = "12px";
+            box.innerHTML = "<b>🥡 Retirada / Para Viagem (Sem Mesa)</b><br>" + esc(AVISO_VIAGEM) +
+              "<br><b>💸 Pagamento antecipado via Pix: o pedido só vai para a cozinha depois que o caixa confirmar o Pix.</b>";
+            sc.insertBefore(box, sc.firstChild);
+          }
+        }
+      } catch (e) {}
+      return r;
+    });
+  }
   function viagemAtiva() {
     try { localStorage.removeItem("wl_mesa_atual_cliente"); } catch (e) {}   // mesa antiga de outro QR não pode vazar para o pedido de viagem
     var slot = document.getElementById("cc-slot-mesa-cliente");
@@ -25514,7 +25550,7 @@ body.bf-viagem #cc-nav-publica [data-cc-nav="conta"]{display:none!important}
     var m = modo();
     b.classList.toggle("bf-viagem", m === "viagem");
     b.classList.toggle("bf-mesa-travada", m === "travada");
-    protegerEnvio();
+    protegerEnvio(); protegerModalViagem();
     if (m === "travada") travar();
     if (m === "viagem") viagemAtiva();
   }
