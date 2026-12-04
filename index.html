@@ -25200,7 +25200,7 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
     raiz = document.createElement("div");
     raiz.id = "bf-tc";
     raiz.innerHTML =
-      '<div class="tp-menu"><button type="button" id="tc-tv">🖥️ Modo Tela Cheia (TV)</button><button type="button" id="tc-imprimir">🖨️ Imprimir Cartaz do Totem</button></div>' +
+      '<div class="tp-menu"><button type="button" id="tc-menu">⬅️ Menu Principal</button><button type="button" id="tc-tv">🖥️ Modo Tela Cheia (TV)</button><button type="button" id="tc-imprimir">🖨️ Imprimir Cartaz do Totem</button></div>' +
       '<button type="button" class="tp-sair" id="tc-sair">✕ Sair</button>' +
       '<main class="tp-palco"><div class="tp-janela"><div class="tp-totem"><img id="tc-qr-tela" alt="QR Code do cardápio">' +
       '<div class="tp-tela"><div id="tc-hero"></div><div class="tp-grade" id="tc-grade"></div></div></div></div></main>' +
@@ -25249,6 +25249,12 @@ body.cc-modo-cliente:not(.cc-cardapio-full) #conteudo-secao-mesa #cat-nav .cat-p
       else if (b.id === "tc-enviar") enviar();
       else if (b.id === "tc-novo") limpar();
       else if (b.id === "tc-imprimir") window.print();
+      else if (b.id === "tc-menu") {
+        try { sessionStorage.removeItem("bf_totem_tv"); } catch (e) {}
+        try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+        var u = new URL(location.href); u.searchParams.delete("totem"); u.hash = "";
+        location.href = u.toString();
+      }
       else if (b.id === "tc-tv") modoTv(true);
       else if (b.id === "tc-sair") modoTv(false);
     });
